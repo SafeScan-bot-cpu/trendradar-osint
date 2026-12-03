@@ -19,7 +19,7 @@
         --radius:10px;
       }
       *{box-sizing:border-box}
-      html{scroll-behavior:smooth}
+      html{scroll-behavior:smooth;-webkit-text-size-adjust:100%;text-size-adjust:100%}
       body{margin:0;background:var(--bg);color:var(--ink);font-family:"IBM Plex Sans","Noto Sans Sinhala",system-ui,sans-serif;font-size:15.5px;line-height:1.55;-webkit-font-smoothing:antialiased}
       a{color:var(--teal);text-decoration:none}
       a:hover{text-decoration:underline}
@@ -231,10 +231,10 @@
         .evid li,.src,.kv,.postlist li{overflow-wrap:anywhere}
 
         /* 1 — Hero stacks into ONE full-width, left-aligned column */
-        header.top .topbar{flex-direction:column;align-items:flex-start;flex-wrap:nowrap;gap:12px;padding:16px 0 16px}
+        header.top .topbar{flex-direction:column;align-items:flex-start;flex-wrap:nowrap;gap:12px;padding:16px 14px}
         .logo{width:54px;height:54px}
-        .brand{width:100%}
-        .brand h1{font-size:27px;letter-spacing:.1em}
+        .brand{width:100%;min-width:0}
+        .brand h1{font-size:26px;letter-spacing:.08em;max-width:100%;overflow-wrap:break-word}
         .brand .tag{letter-spacing:.2em;font-size:11px;line-height:1.6}
         .brand .sub{max-width:none;width:100%;font-size:14px;text-align:left}
         .snap{margin-left:0;text-align:left;width:100%;flex:none}
@@ -286,8 +286,38 @@
         th,td{padding:8px 7px}
         .btn{max-width:100%}
       }
+
+      /* Safety net: if a phone browser forces a wide desktop viewport
+         ("Desktop site" mode), the width media queries above cannot fire.
+         The inline script in <head> flags that case with .fnarrow on <html>
+         (phone-sized physical screen behind a wide layout viewport), and
+         these rules then stack the layout exactly like the phone queries. */
+      html.fnarrow .wrap{padding:0 14px}
+      html.fnarrow .topbar{flex-direction:column;align-items:flex-start;flex-wrap:nowrap;gap:12px;padding:16px 14px}
+      html.fnarrow .logo{width:54px;height:54px}
+      html.fnarrow .brand{width:100%;min-width:0}
+      html.fnarrow .brand h1{font-size:26px;letter-spacing:.08em;max-width:100%}
+      html.fnarrow .brand .sub{max-width:none}
+      html.fnarrow .snap{margin-left:0;text-align:left;width:100%;flex:none}
+      html.fnarrow .snap p{max-width:none;text-align:left}
+      html.fnarrow .ticker{flex-direction:column;align-items:stretch}
+      html.fnarrow .ticker .track a{white-space:normal}
+      html.fnarrow .grid.c2,html.fnarrow .grid.c3{grid-template-columns:1fr}
+      html.fnarrow .stats{grid-template-columns:repeat(2,1fr)}
+      html.fnarrow .shead{flex-direction:column;align-items:flex-start}
+      html.fnarrow .panel,html.fnarrow .tcard{padding:14px}
     </style>
     <noscript><style>.view{display:block!important}</style></noscript>
+    <script>
+      /* Phone browsers in "Desktop site" mode report a wide layout viewport,
+         so width media queries never fire and the desktop hero squeezes onto
+         the phone. Detect a phone-sized physical screen behind a wide
+         viewport and flag it so the stacked phone layout still applies. */
+      try {
+        var sw = Math.min(window.screen.width || 9999, window.screen.height || 9999);
+        if (sw <= 860 && window.innerWidth > 860) document.documentElement.classList.add("fnarrow");
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <header class="top">
@@ -300,7 +330,7 @@
         </div>
         <div class="snap">
           <span class="pill">● LIVE EDITION</span>
-          <p>This edition is <b style="color:var(--ink2)">live-first</b>: current stories are fetched in your browser as soon as the page opens — and refreshed every 5 minutes — across the ticker, the overview, Live News and Sri Lanka Watch. Trend scores are the latest recorded analysis (28 November 2026), and every trend card also lists matching stories from the current live wire.</p>
+          <p>This edition is <b style="color:var(--ink2)">live-first</b>: current stories are fetched in your browser as soon as the page opens — and refreshed every 5 minutes — across the ticker, the overview, Live News, Sri Lanka Watch, the Daily Digest and Events &amp; Releases. Trend scores are from the latest recorded analysis, and every trend card also lists matching stories from the current live wire.</p>
         </div>
       </div>
       <div class="ticker" id="ticker" aria-label="Top stories">
@@ -330,7 +360,7 @@
         <p class="sdesc">The three highest-scoring trends in the current scan, with the radar's most recent alerts. Every trend is scored on novelty, spread speed and geographic reach, and labelled Rumour, Partially Confirmed or Confirmed.</p>
         <div class="grid c3" id="topTrends"></div>
         <div class="panel" style="margin-top:12px">
-          <h3 style="margin:0 0 6px;font-size:16px">Recent alerts</h3>
+          <h3 style="margin:0 0 6px;font-size:16px">Recent alerts <span class="note" style="font-weight:400">(from the recorded analysis snapshot)</span></h3>
           <div id="alerts"></div>
         </div>
         <div class="panel" style="margin-top:12px">
@@ -349,7 +379,7 @@
 
       <section id="news" class="view">
         <div class="shead"><span class="k">Live News · Country by Country</span><h2>News wire</h2><span class="badge b-live hidden" id="liveBadge">● Live</span></div>
-        <p class="sdesc">Current published news on Islamic extremism and the Muslim world, fetched live in your browser from GDELT, Google News and Bing News and organised by country — each country lane shows only that country's stories. Open any story for full details and the original source. The 28 November snapshot stories are kept separately in the archive below, and appear as the fallback if live fetching fails.</p>
+        <p class="sdesc">Current published news on Islamic extremism and the Muslim world, fetched live in your browser from GDELT, Google News and Bing News and organised by country — each country lane shows only that country's stories. Open any story for full details and the original source. The recorded snapshot stories are kept separately in the archive below, and appear as the fallback if live fetching fails.</p>
         <div class="livestat" id="liveStat">
           <span class="dot"></span>
           <span class="txt" id="liveStatus">Live news loads automatically when the page opens.</span>
@@ -398,6 +428,13 @@
 
       <section id="watch" class="view">
         <div class="shead"><span class="k">Group Events &amp; Release Watch</span><h2>Splinters, mergers and propaganda releases</h2></div>
+        <div class="panel" style="margin-bottom:12px">
+          <h3 style="margin:0 0 6px;font-size:16px">Latest from the live wire <span class="badge b-live hidden" id="watchLiveBadge">● Live</span></h3>
+          <p class="note" id="watchLiveStatus" style="margin:0 0 10px">Waiting for the live wire — today's fetched stories about group events, mergers, new groups and propaganda releases appear here.</p>
+          <div id="watchLive"><div class="empty">Composing from live wire…</div></div>
+        </div>
+        <div class="shead" style="margin-top:22px"><span class="k">Archive — Snapshot</span><h2 style="font-size:19px">Recorded events &amp; releases — 28 November 2026 (snapshot)</h2></div>
+        <p class="sdesc">The group events and releases recorded in the last full analysis — kept as the archive, not today's news.</p>
         <div class="grid c2">
           <div class="panel"><h3 style="margin:0 0 8px;font-size:16px">Group events</h3><div id="events"></div></div>
           <div class="panel"><h3 style="margin:0 0 8px;font-size:16px">Propaganda releases <span class="note">(metadata only)</span></h3><div id="releases"></div></div>
@@ -406,8 +443,13 @@
 
       <section id="digest" class="view">
         <div class="shead"><span class="k">Reports</span><h2 id="digestTitle">Daily Digest</h2></div>
-        <p class="sdesc">The radar's end-of-day digest for Sri Lanka analysts. <button class="btn ghost" id="dlBrief" type="button">Download briefing (.md)</button></p>
-        <div class="digest" id="digestBody"></div>
+        <p class="sdesc">Today's digest is composed live in your browser from the stories on the current wire; the recorded digest from the last full analysis is kept below as the labelled archive. <button class="btn ghost" id="dlBrief" type="button">Download briefing (.md)</button></p>
+        <div class="digest" id="liveDigest"><p>Composing from live wire…</p></div>
+        <div style="margin-top:26px">
+          <div class="shead"><span class="k">Archive digest</span><h2 style="font-size:19px">Archive digest — 28 November 2026 (snapshot)</h2></div>
+          <p class="sdesc">The radar's recorded end-of-day digest for Sri Lanka analysts, as captured on 28 November 2026 — not today's news.</p>
+          <div class="digest" id="digestBody"></div>
+        </div>
       </section>
 
       <section id="method" class="view">
@@ -419,7 +461,7 @@
           </div>
           <div class="panel">
             <h3 style="margin:0 0 8px;font-size:16px">Reading this page</h3>
-            <p style="color:var(--ink2);margin:0">This public edition is live-first. When the page opens, your browser fetches current stories from GDELT, Google News and Bing News — for the ticker, the overview live wire, the country-by-country Live News view and Sri Lanka Watch — and refreshes them every five minutes while the page stays open. Partial success counts: any country lane that returns stories is shown live. If live fetching fails entirely, the stories recorded on 28 November 2026 are shown instead, clearly labelled as the archive. Trend scores, keyword counts, slang and the digest are the latest recorded analysis edition (28 November 2026); each trend card and keyword row is annotated with matches from the current live wire so new reporting shows against the recorded analysis. Propaganda releases are tracked as metadata only — title, organisation and date — and every news story and signal links back to its original publication.</p>
+            <p style="color:var(--ink2);margin:0">This public edition is live-first. When the page opens, your browser fetches current stories from GDELT, Google News and Bing News — for the ticker, the overview live wire, the country-by-country Live News view, Sri Lanka Watch, the Daily Digest and Events &amp; Releases — and refreshes them every five minutes while the page stays open. Partial success counts: any country lane that returns stories is shown live. If live fetching fails entirely, the recorded snapshot stories are shown instead, clearly labelled as the archive. Trend scores, keyword counts and slang are from the latest recorded analysis edition; the Daily Digest and the lead block in Events &amp; Releases are composed live from the fetched wire, with the recorded editions kept below them as labelled archives. Each trend card and keyword row is annotated with matches from the current live wire so new reporting shows against the recorded analysis. Propaganda releases are tracked as metadata only — title, organisation and date — and every news story and signal links back to its original publication.</p>
           </div>
         </div>
       </section>
@@ -450,7 +492,7 @@
           </div>
           <div>
             <h4>This edition</h4>
-            <p style="margin:0 0 8px">Live Edition — current stories are fetched in your browser when the page opens and refreshed every 5 minutes (ticker, overview, Live News, Sri Lanka Watch). Trend, keyword and digest figures are the latest recorded analysis, 28 November 2026; the snapshot stories remain available in Live News as the labelled archive.</p>
+            <p style="margin:0 0 8px">Live Edition — current stories are fetched in your browser when the page opens and refreshed every 5 minutes (ticker, overview, Live News, Sri Lanka Watch, Daily Digest, Events &amp; Releases). Trend and keyword figures are from the latest recorded analysis; the recorded digest and events are kept in their own views as labelled archives, and the snapshot stories remain available in Live News as the labelled archive.</p>
             <p style="margin:0">Every trend, signal and story links back to its original publication. Propaganda releases are tracked as metadata only. See <a href="#method" data-view="method">Methodology &amp; Confidence</a> for how trends are scored and labelled.</p>
           </div>
         </div>
@@ -903,6 +945,7 @@
             $("newsNote").textContent = "";
             $("countryChips").innerHTML = "";
             var ovs2 = $("ovLiveStatus"); if(ovs2) ovs2.textContent = "Live fetch failed from this browser — the recorded edition is shown. Open Live News and use Refresh live news to try again.";
+            if(typeof liveSectionsFailed==="function") liveSectionsFailed();
             showArchive(true);
           }
         }
@@ -946,6 +989,8 @@
           renderTrends();
           if(typeof renderSlImpacts==="function") renderSlImpacts();
           annotateKeywordsLive(all);
+          if(typeof composeLiveDigest==="function") composeLiveDigest();
+          if(typeof renderLiveEvents==="function") renderLiveEvents();
         }
         function runLiveFetch(){ var pr = fetchLiveNews(); if(pr && pr.catch) pr.catch(function(){}); }
         function ensureLiveNews(){
@@ -1115,6 +1160,99 @@
             + (r.source_url ? '<br><a href="'+esc(r.source_url)+'" target="_blank" rel="noopener">Source ↗</a>' : '') + '</div></div>';
         }).join("") || '<p class="note">No releases recorded in this snapshot.</p>';
 
+        /* ---- Live digest & live events — composed in the browser from the fetched wire only.
+           Nothing here invents stories: every item listed is a story the page actually fetched. ---- */
+        var liveDigestMd = "";
+        var THEMES = [
+          {name:"Islamic State & affiliates", re:/islamic state|\bisis\b|\bisil\b|daesh|khorasan|\bis-?k\b|iswap/i},
+          {name:"Al-Qaeda & affiliates", re:/al[-\s]?qaeda|\bjnim\b|shabaab|tahrir al-sham|\bhts\b/i},
+          {name:"Taliban, Afghanistan & Pakistan", re:/taliban|tehrik|\bttp\b|afghan|pakistan/i},
+          {name:"Houthis, Yemen & the Red Sea", re:/houthi|yemen|red sea/i},
+          {name:"Hamas, Hezbollah & the Levant", re:/hamas|hezbollah|gaza|leban|syria/i},
+          {name:"Sahel & African insurgencies", re:/sahel|\bmali\b|burkina|\bniger\b|nigeria|boko haram|somalia|mozambique|cameroon|\bcongo\b|sudan/i},
+          {name:"Sri Lanka & South Asia", re:/sri lanka|maldives|bangladesh|kashmir/i},
+          {name:"Arrests, trials & counter-extremism policy", re:/arrest|convict|sentenc|trial|jailed|designat|sanction|deradicali|police raid|security forces/i}
+        ];
+        function themeOf(n){
+          var blob = ((n.title||"")+" "+(n.snippet||"")+" "+(n.country||"")).toLowerCase();
+          for(var i=0;i<THEMES.length;i++){ if(THEMES[i].re.test(blob)) return THEMES[i].name; }
+          return "Other reporting";
+        }
+        function todayLong(){ return new Date().toLocaleDateString("en-GB",{weekday:"long", day:"numeric", month:"long", year:"numeric"}); }
+        function todayShort(){ return new Date().toLocaleDateString("en-GB",{day:"numeric", month:"long", year:"numeric"}); }
+        function todayISO(){ var d=new Date(); function p(x){ return (x<10?"0":"")+x; } return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
+        function fetchedWhen(){ return (liveFetchedAt || new Date()).toLocaleString("en-GB",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"}); }
+        function storyLineHTML(n){
+          return '<li><a href="'+esc(n.url)+'" target="_blank" rel="noopener">'+esc(n.title)+' ↗</a><br><span class="src">'+esc(n.source||"Wire")+(n.country?' · '+esc(n.country):'')+(n.published_at?' · '+esc(n.published_at):'')+'</span></li>';
+        }
+        function composeLiveDigest(){
+          var all = liveWireCache.slice();
+          var ld = $("liveDigest"); if(!ld || !all.length) return;
+          var when = fetchedWhen(), now = Date.now();
+          var recent = all.filter(function(n){ return n._ts && (now - n._ts) < 72*3600*1000; });
+          var pool = recent.length>=5 ? recent : all;
+          var top = pool.slice(0,8);
+          var groups = {}, gcount = {}, order = [];
+          pool.forEach(function(n){
+            var g = themeOf(n);
+            if(!groups[g]){ groups[g] = []; gcount[g] = 0; order.push(g); }
+            gcount[g]++;
+            if(groups[g].length<4) groups[g].push(n);
+          });
+          order.sort(function(a,b){ return gcount[b]-gcount[a]; });
+          /* What to watch — derived only from the fetched set */
+          var byCountry = {}, byTheme = {}, last24 = 0;
+          all.forEach(function(n){
+            if(n.country) byCountry[n.country] = (byCountry[n.country]||0)+1;
+            var g = themeOf(n); byTheme[g] = (byTheme[g]||0)+1;
+            if(n._ts && (now - n._ts) < 24*3600*1000) last24++;
+          });
+          function topKey(obj){ var best="", bn=0; for(var k in obj){ if(obj[k]>bn){ bn=obj[k]; best=k; } } return best ? {k:best, n:bn} : null; }
+          var tc = topKey(byCountry), tt2 = topKey(byTheme);
+          var sl = liveMap["Sri Lanka"] ? liveMap["Sri Lanka"].length : 0;
+          var watch = [];
+          if(last24) watch.push(last24+" of the "+all.length+" stories in the current wire were published in the last 24 hours.");
+          if(tc) watch.push("Heaviest country coverage in the wire: "+tc.k+" ("+tc.n+" stories).");
+          if(tt2) watch.push("Dominant theme: "+tt2.k+" ("+tt2.n+" stories).");
+          watch.push(sl ? ("Sri Lanka lane: "+sl+" current "+(sl===1?"story":"stories")+" on the wire.") : "Sri Lanka lane: no Sri Lanka stories in the current wire yet.");
+          var html = '<p><span class="badge b-live">● Live</span></p>'
+            + '<p>Composed in your browser from the live wire — fetched '+esc(when)+' · '+all.length+' current stories · refreshes automatically every 5 minutes. Only stories actually fetched are listed; the recorded digest from the last full analysis is kept below as the archive.</p>'
+            + '<h3>Today\'s top stories</h3><ul>' + top.map(storyLineHTML).join("") + '</ul>';
+          var mdTop = top.map(function(n,i){ return (i+1)+". "+n.title+" — "+(n.source||"Wire")+(n.country?", "+n.country:"")+(n.published_at?" · "+n.published_at:"")+"\n   "+n.url; }).join("\n");
+          var mdGroups = "";
+          if(order.length){
+            html += '<h3>By organisation &amp; theme</h3>';
+            order.forEach(function(g){
+              html += '<h4>'+esc(g)+' — '+gcount[g]+(gcount[g]===1?' story':' stories')+(gcount[g]>groups[g].length?', newest '+groups[g].length+' shown':'')+'</h4><ul>'+groups[g].map(storyLineHTML).join("")+'</ul>';
+              mdGroups += "\n### "+g+" ("+gcount[g]+")\n"+groups[g].map(function(n){ return "- "+n.title+" — "+(n.source||"Wire")+"\n  "+n.url; }).join("\n")+"\n";
+            });
+          }
+          html += '<h3>What to watch</h3><ul>'+watch.map(function(w){ return '<li>'+esc(w)+'</li>'; }).join("")+'</ul>';
+          ld.innerHTML = html;
+          $("digestTitle").textContent = "Daily Digest — "+todayShort()+" (live)";
+          liveDigestMd = "# TREND RADAR — Daily Digest (live)\n"+todayLong()+" · composed from the live wire fetched "+when+" · "+all.length+" current stories\n\n## Today's top stories\n\n"+mdTop+"\n\n## By organisation & theme\n"+mdGroups+"\n## What to watch\n"+watch.map(function(w){ return "- "+w; }).join("\n")+"\n";
+        }
+        var EVENT_RE = /(merger|merged|merges|splinter|breakaway|new group|faction|pledge of allegiance|pledged allegiance|bay'?ah|claims responsibility|claimed responsibility|propaganda|magazine|media wing|new province|announces? (the )?(formation|launch)|releases? (a |new )?(video|statement|magazine|footage|photos))/i;
+        function renderLiveEvents(){
+          var all = liveWireCache.slice();
+          var wl = $("watchLive"); if(!wl || !all.length) return;
+          var when = fetchedWhen();
+          var hits = all.filter(function(n){ return EVENT_RE.test((n.title||"")+" "+(n.snippet||"")); }).slice(0,10);
+          var wb = $("watchLiveBadge"); if(wb) wb.classList.remove("hidden");
+          var ws = $("watchLiveStatus");
+          if(ws) ws.innerHTML = "<b style=\"color:var(--ink)\">● LIVE</b> — matched from "+all.length+" fetched stories · fetched "+esc(when)+" · auto-refresh every 5 min";
+          if(!hits.length){ wl.innerHTML = '<div class="empty">No group-event or release stories in the current live wire yet — the recorded snapshot is below.</div>'; return; }
+          wl.innerHTML = hits.map(function(n){
+            return '<div class="alert"><span class="dot" style="background:var(--teal)"></span><div><p><a href="'+esc(n.url)+'" target="_blank" rel="noopener"><b>'+esc(n.title)+'</b> ↗</a></p><span class="when">'+esc(n.source||"Wire")+(n.country?' · '+esc(n.country):'')+(n.published_at?' · '+esc(n.published_at):'')+' · fetched '+esc(when)+'</span></div></div>';
+          }).join("");
+        }
+        function liveSectionsFailed(){
+          liveDigestMd = "";
+          var ld = $("liveDigest"); if(ld) ld.innerHTML = '<p><b>Live wire unavailable</b> — the live digest could not be composed from this browser (network unavailable). Showing the archive digest below.</p>';
+          var ws = $("watchLiveStatus"); if(ws) ws.textContent = "Live wire unavailable — no live event stories could be fetched from this browser.";
+          var wl = $("watchLive"); if(wl) wl.innerHTML = '<div class="empty">Live wire unavailable — showing the archive below.</div>';
+        }
+
         /* Digest: minimal markdown renderer */
         function md(src){
           var lines = src.split("\n"), out = [], inList = false;
@@ -1135,17 +1273,23 @@
           if(inList) out.push("</ul>");
           return out.join("");
         }
-        $("digestTitle").textContent = DATA.report.title;
         $("digestBody").innerHTML = md(DATA.report.summary);
 
-        /* Download briefing */
+        /* Download briefing — the LIVE digest when one has been composed, else the snapshot */
         $("dlBrief").addEventListener("click", function(){
-          var top = DATA.trends.slice(0,5).map(function(tr,i){ return (i+1)+". ["+tr.score+"/100 · "+tr.risk+" risk · "+tr.verification+"] "+tr.title+"\n   "+tr.summary+"\n   Sri Lanka: "+tr.sri_lanka_impact; }).join("\n\n");
-          var text = "# TREND RADAR — Public Briefing\nExtremism Early Warning System · Snapshot 28 November 2026\n\n## Top trends\n\n"+top+"\n\n---\n\n"+DATA.report.summary+"\n";
+          var text, fname;
+          if(liveDigestMd){
+            text = liveDigestMd;
+            fname = "trend-radar-digest-"+todayISO()+".md";
+          } else {
+            var top = DATA.trends.slice(0,5).map(function(tr,i){ return (i+1)+". ["+tr.score+"/100 · "+tr.risk+" risk · "+tr.verification+"] "+tr.title+"\n   "+tr.summary+"\n   Sri Lanka: "+tr.sri_lanka_impact; }).join("\n\n");
+            text = "# TREND RADAR — Public Briefing\nExtremism Early Warning System · Snapshot 28 November 2026\n\n## Top trends\n\n"+top+"\n\n---\n\n"+DATA.report.summary+"\n";
+            fname = "trend-radar-briefing-2026-11-28.md";
+          }
           var blob = new Blob([text], {type:"text/markdown"});
           var a = document.createElement("a");
           a.href = URL.createObjectURL(blob);
-          a.download = "trend-radar-briefing-2026-11-28.md";
+          a.download = fname;
           document.body.appendChild(a); a.click();
           setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 400);
         });
