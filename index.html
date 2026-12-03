@@ -762,20 +762,43 @@
             return out.length ? out : null;
           }catch(e){ return null; }
         }
-        async function fetchFeed(target){
-          var order = relayOrder.slice();
-          for(var k=0;k<order.length;k++){
-            var r = RELAYS[order[k]];
-            try{
-              var txt = await fetchText(r.build(target), 9000);
-              if(r.json){ try{ txt = (JSON.parse(txt)||{}).contents || ""; }catch(e){ txt = ""; } }
-              if(txt && txt.indexOf("<item")>=0){
-                var items = parseFeed(txt);
-                if(items){ promoteRelay(order[k]); return {items:items, via:r.name}; }
-              }
-            }catch(e){ /* this route failed — try the next one */ }
-          }
-          return null;
+        /* ---- Relevance gate: a story enters the wire only if its headline or
+           summary matches the site's topic vocabulary — extremist organisations
+           and aliases, terrorism / militancy / insurgency terms, or Muslim-world
+           and Islam news terms. Applied to every route and every lane, so
+           generic country politics (e.g. a president urging unity and
+           development) never reaches the ticker, wire, digest, events or
+           keyword lists. This is a topical filter, not a count limit. ---- */
+        var TOPIC_RE = /islam|muslim|mosque|quran|koran|sharia|ramadan|hajj|ummah|sunni|shia|shiite|salafi|wahhabi|jihad|mujahid|islamist|extremis|terror|militant|insurgen|radicali|caliphate|martyr|suicide (bomb|attack|bomber)|car bomb|bombing|bomb attack|terror attack|terrorist attack|militant attack|gunmen|hostage|behead|foreign fighter|propaganda outlet|nasheed|islamic state|\bisis\b|\bisil\b|daesh|al[- ]?qaeda|al[- ]?shabaab|boko haram|taliban|hamas|hezbollah|houthi|\bjnim\b|iswap|isw?ap|is[- ]?khorasan|iskp|al[- ]?nusra|hayat tahrir|abu sayyaf|lashkar|jaish[- ]e|tehrik[- ]e|\bttp\b|islamic jihad|muslim brotherhood|deradical|counter[- ]?extremis|counter[- ]?terror|anti[- ]?terror|extremist (group|network|content|propaganda)|militia.*(islam|jihad)|sectarian/i;
+        function isRelevantStory(s){
+          if(!s) return false;
+          return TOPIC_RE.test(String(s.title||"") + " " + String(s.snippet||"") + " " + String(s.desc||""));
+        }
+        /* All relay routes race in parallel; the first route that returns a
+           parseable feed wins for this target. A slow or dead route can no
+           longer hold up the ones behind it. Overall cap 20s per feed. */
+        function fetchFeed(target){
+          return new Promise(function(resolve){
+            var order = relayOrder.slice();
+            var pending = order.length, settled = false;
+            var cap = setTimeout(function(){ if(!settled){ settled = true; resolve(null); } }, 20000);
+            if(!pending){ resolve(null); return; }
+            order.forEach(function(ri){
+              var r = RELAYS[ri];
+              fetchText(r.build(target), 12000).then(function(txt){
+                if(settled) return;
+                if(r.json){ try{ txt = (JSON.parse(txt)||{}).contents || ""; }catch(e){ txt = ""; } }
+                if(txt && txt.indexOf("<item")>=0){
+                  var items = parseFeed(txt);
+                  if(items){ settled = true; clearTimeout(cap); promoteRelay(ri); resolve({items:items, via:r.name}); return; }
+                }
+                if(--pending<=0){ settled = true; clearTimeout(cap); resolve(null); }
+              }, function(){
+                if(settled) return;
+                if(--pending<=0){ settled = true; clearTimeout(cap); resolve(null); }
+              });
+            });
+          });
         }
         async function fetchRss2Json(rssUrl){
           try{
@@ -803,7 +826,7 @@
               published_at: ts ? new Date(ts).toLocaleString("en-GB",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"}) : "",
               country: lane.country, live: true, feedSource: "GDELT", via: "direct", _ts: ts
             };
-          }).filter(function(s){ return s.title && s.url; });
+          }).filter(function(s){ return s.title && s.url && isRelevantStory(s); });
         }
         function hostOf(u){ try{ return new URL(u).hostname.replace(/^www\./,""); }catch(e){ return ""; } }
         function toLiveStory(it, lane, feedSource, via){
@@ -842,7 +865,7 @@
           return out;
         }
         function liveAll(){ var all = []; for(var k in liveMap) all = all.concat(liveMap[k]); return dedupeSort(all); }
-        function liveTotal(){ var n = 0; for(var k in liveMap) n += liveMap[k].length; return n; }
+        function liveTotal(){ return liveAll().length; }
         function liveFor(country){
           if(country==="All") return liveAll();
           return (liveMap[country]||[]).slice();
@@ -894,17 +917,23 @@
         async function fetchLane(lane){
           var gUrl = "https://news.google.com/rss/search?q="+encodeURIComponent(lane.q)+"&hl=en-US&gl=US&ceid=US:en";
           var bUrl = "https://www.bing.com/news/search?q="+encodeURIComponent(lane.q)+"&format=rss";
+          /* Every route is asked for every lane CONCURRENTLY and all results
+             are merged — no route waits for another, no route is skipped and
+             no story count is capped; dedupeSort removes only true duplicates
+             (same link or same headline), and the relevance gate drops
+             off-topic stories before they enter the wire. */
+          var res = await Promise.all([
+            fetchRss2Json(gUrl).catch(function(){ return null; }),
+            fetchFeed(gUrl).catch(function(){ return null; }),
+            fetchFeed(bUrl).catch(function(){ return null; }),
+            fetchGdelt(lane).catch(function(){ return null; })
+          ]);
           var out = [], got = false;
-          /* Every route is asked for every lane and all results are merged —
-             no route is skipped and no story count is capped; dedupeSort
-             removes only true duplicates (same link or same headline). */
-          var rj = await fetchRss2Json(gUrl);
-          if(rj && rj.length){ got = true; liveSourcesUsed["Google News"] = 1; liveRoutesUsed["rss2json"] = 1; out = out.concat(rj.map(function(it){ return toLiveStory(it, lane, "Google News", "rss2json"); })); }
-          var g = await fetchFeed(gUrl);
-          if(g){ got = true; liveSourcesUsed["Google News"] = 1; liveRoutesUsed[g.via] = 1; out = out.concat(g.items.map(function(it){ return toLiveStory(it, lane, "Google News", g.via); })); }
-          var b = await fetchFeed(bUrl);
-          if(b){ got = true; liveSourcesUsed["Bing News"] = 1; liveRoutesUsed[b.via] = 1; out = out.concat(b.items.map(function(it){ return toLiveStory(it, lane, "Bing News", b.via); })); }
-          try{ var gd = await fetchGdelt(lane); if(gd && gd.length){ got = true; liveSourcesUsed["GDELT"] = 1; out = out.concat(gd); } }catch(e){ /* GDELT unavailable for this lane */ }
+          if(res[0] && res[0].length){ got = true; liveSourcesUsed["Google News"] = 1; liveRoutesUsed["rss2json"] = 1; out = out.concat(res[0].map(function(it){ return toLiveStory(it, lane, "Google News", "rss2json"); })); }
+          if(res[1]){ got = true; liveSourcesUsed["Google News"] = 1; liveRoutesUsed[res[1].via] = 1; out = out.concat(res[1].items.map(function(it){ return toLiveStory(it, lane, "Google News", res[1].via); })); }
+          if(res[2]){ got = true; liveSourcesUsed["Bing News"] = 1; liveRoutesUsed[res[2].via] = 1; out = out.concat(res[2].items.map(function(it){ return toLiveStory(it, lane, "Bing News", res[2].via); })); }
+          if(res[3] && res[3].length){ got = true; liveSourcesUsed["GDELT"] = 1; out = out.concat(res[3]); }
+          out = out.filter(isRelevantStory);
           if(got && out.length) liveMap[lane.key] = dedupeSort(out);
           return got && out.length>0;
         }
@@ -914,29 +943,53 @@
           var hadData = liveTotal()>0;
           liveState = "loading";
           if(!hadData){ liveSourcesUsed = {}; liveRoutesUsed = {}; }
-          setLiveStatus("busy", "<b>Fetching live news…</b> Asking GDELT, Google News and Bing News for current stories, country by country.");
-          var ovs = $("ovLiveStatus"); if(ovs && !hadData) ovs.textContent = "Fetching current stories from GDELT, Google News and Bing News…";
+          setLiveStatus("busy", "<b>Fetching live news\u2026</b> Asking GDELT, Google News and Bing News for current stories, country by country \u2014 stories appear as each country arrives.");
+          var ovs = $("ovLiveStatus"); if(ovs && !hadData) ovs.textContent = "Fetching current stories from GDELT, Google News and Bing News\u2014 stories appear as they arrive\u2026";
           renderCountryChips();
           if(!hadData) renderLive();
           var lanes = liveLanes();
           liveLanesTotal = lanes.length; liveLanesDone = 0;
-          var anySuccess = false, appliedOnce = false;
-          try{
-            for(var i=0;i<lanes.length;i+=5){
-              var batch = lanes.slice(i, i+5);
-              var results = await Promise.all(batch.map(function(l){ return fetchLane(l).catch(function(){ return false; }); }));
-              results.forEach(function(r){ if(r) anySuccess = true; });
-              liveLanesDone += batch.length;
+          var anySuccess = false;
+          var lastFullApply = 0;
+          function laneLanded(lane, ok){
+            if(ok) anySuccess = true;
+            liveLanesDone++;
+            /* Progressive rendering: this lane's stories go on screen NOW \u2014
+               list, chips/counts, ticker, overview, digest, events and keyword
+               live lists all update as lanes land, not at the end of the cycle. */
+            if(liveTotal()>0){
+              liveState = "live"; liveFetchedAt = new Date();
               renderCountryChips(); renderLive();
-              setLiveStatus("busy", "<b>Fetching live news…</b> "+liveLanesDone+" of "+liveLanesTotal+" country feeds checked · "+liveTotal()+" stories so far.");
-              if(!appliedOnce && liveTotal()>0){ appliedOnce = true; applyLiveEverywhere(); }
+              var now = Date.now();
+              if(now - lastFullApply > 2500){ lastFullApply = now; applyLiveEverywhere(); }
+              setLiveStatus("busy", "<b>Fetching\u2026</b> "+liveLanesDone+" / "+liveLanesTotal+" countries \u2014 stories appearing as they arrive \u00b7 "+liveTotal()+" live stories so far.");
+            } else {
+              renderCountryChips();
+              setLiveStatus("busy", "<b>Fetching\u2026</b> "+liveLanesDone+" / "+liveLanesTotal+" countries checked \u2014 stories appearing as they arrive.");
             }
+          }
+          try{
+            /* Concurrency pool: 8 lanes at a time, each lane's routes also run
+               in parallel, so the first stories land within seconds and one
+               slow lane never blocks the rest of the wire. */
+            var nextIdx = 0;
+            async function worker(){
+              while(nextIdx < lanes.length){
+                var lane = lanes[nextIdx++];
+                var ok = false;
+                try{ ok = await fetchLane(lane); }catch(e){ ok = false; }
+                laneLanded(lane, ok);
+              }
+            }
+            var workers = [];
+            for(var w=0; w<Math.min(8, lanes.length); w++) workers.push(worker());
+            await Promise.all(workers);
           }catch(e){ /* fall through to status handling below */ }
           liveFetching = false;
           if(liveTotal()>0){
             liveState = "live"; liveFetchedAt = new Date();
             if(activeCountry!=="All" && !liveMap[activeCountry]) activeCountry = "All";
-            setLiveStatus("live", statusLine("● LIVE —") + (anySuccess ? "" : " · The latest refresh failed, so the previous fetch is still shown."));
+            setLiveStatus("live", statusLine("\u25cf LIVE \u2014") + (anySuccess ? "" : " \u00b7 The latest refresh failed, so the previous fetch is still shown."));
             $("archiveToggle").classList.remove("hidden");
             $("archiveToggle").textContent = "Show the 28 Nov archive snapshot";
             $("archiveWrap").classList.add("hidden");
@@ -944,11 +997,11 @@
             applyLiveEverywhere();
           } else {
             liveState = "failed";
-            setLiveStatus("fail", "<b>Live fetch failed.</b> None of the routes to GDELT, Google News or Bing News returned stories from this browser (network unavailable). Showing the archive below instead — the snapshot recorded on 28 November 2026. Use Refresh live news to try again.");
+            setLiveStatus("fail", "<b>Live fetch failed.</b> None of the routes to GDELT, Google News or Bing News returned stories from this browser (network unavailable). Showing the archive below instead \u2014 the snapshot recorded on 28 November 2026. Use Refresh live news to try again.");
             $("newsGrid").innerHTML = '<div class="empty">Live news could not be fetched. The 28 November 2026 archive is shown below as the fallback.</div>';
             $("newsNote").textContent = "";
             $("countryChips").innerHTML = "";
-            var ovs2 = $("ovLiveStatus"); if(ovs2) ovs2.textContent = "Live fetch failed from this browser — the recorded edition is shown. Open Live News and use Refresh live news to try again.";
+            var ovs2 = $("ovLiveStatus"); if(ovs2) ovs2.textContent = "Live fetch failed from this browser \u2014 the recorded edition is shown. Open Live News and use Refresh live news to try again.";
             if(typeof liveSectionsFailed==="function") liveSectionsFailed();
             if(typeof renderAllKwLive==="function") renderAllKwLive();
             showArchive(true);
