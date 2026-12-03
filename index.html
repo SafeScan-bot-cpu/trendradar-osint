@@ -218,6 +218,8 @@
       .postlist li:last-child{border-bottom:none}
       .postlist .pm{color:var(--ink3);font-size:12px;font-family:"IBM Plex Mono",monospace}
       .kw-note{color:var(--ink2);font-size:13.5px;margin:6px 0 0}
+      .kw-live-h{color:#7fd6a8;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;margin:8px 0 0}
+      .kw-snap-h{color:var(--ink3);font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;margin:16px 0 0;border-top:1px solid var(--line);padding-top:12px}
       @media (prefers-reduced-motion: reduce){.view.active{animation:none}tr.kwrow .chev{transition:none}}
 
       /* ===== Mobile layout fix — phones only, desktop unchanged ===== */
@@ -412,9 +414,9 @@
 
       <section id="keywords" class="view">
         <div class="shead"><span class="k">Keyword / Hashtag Tracker</span><h2>Most-mentioned terms</h2></div>
-        <p class="sdesc">Coded words, group names and hashtags ranked by mentions across scanned sources in English, Arabic, Urdu, Sinhala and Tamil, with change against the previous period. Select any row to open the actual posts and stories in this snapshot where the term was published. When the live wire loads, each row is also annotated with the number of current live stories mentioning the term.</p>
+        <p class="sdesc">Coded words, group names and hashtags ranked by mentions across scanned sources in English, Arabic, Urdu, Sinhala and Tamil, with change against the previous period — Mentions and Change are snapshot-period metrics. Select any row to open the stories behind the term: the current live-wire stories mentioning it first (refreshed every 5 minutes), then the posts from the 28 November 2026 snapshot.</p>
         <div class="tblwrap"><table>
-          <thead><tr><th>Keyword</th><th>Language</th><th>Category</th><th class="num">Mentions</th><th class="num">Change</th></tr></thead>
+          <thead><tr><th>Keyword</th><th>Language</th><th>Category</th><th class="num">Mentions (snapshot)</th><th class="num">Change (snapshot)</th></tr></thead>
           <tbody id="kwBody"></tbody>
         </table></div>
       </section>
@@ -777,7 +779,7 @@
         }
         async function fetchRss2Json(rssUrl){
           try{
-            var txt = await fetchText("https://api.rss2json.com/v1/api.json?rss_url="+encodeURIComponent(rssUrl), 9000);
+            var txt = await fetchText("https://api.rss2json.com/v1/api.json?rss_url="+encodeURIComponent(rssUrl)+"&count=100", 9000);
             var j = JSON.parse(txt);
             if(!j || !j.items || !j.items.length) return null;
             var out = j.items.map(function(it){
@@ -787,7 +789,7 @@
           }catch(e){ return null; }
         }
         async function fetchGdelt(lane){
-          var u = "https://api.gdeltproject.org/api/v2/doc/doc?query="+encodeURIComponent(lane.q)+"&mode=artlist&format=json&maxrecords=15&sort=datedesc&timespan=14d";
+          var u = "https://api.gdeltproject.org/api/v2/doc/doc?query="+encodeURIComponent(lane.q)+"&mode=artlist&format=json&maxrecords=250&sort=datedesc&timespan=14d";
           var txt = await fetchText(u, 9000);
           var j = JSON.parse(txt);
           if(!j || !j.articles || !j.articles.length) return null;
@@ -826,10 +828,15 @@
           return lanes;
         }
         function dedupeSort(list){
-          var seen = {}, out = [];
+          var seen = {}, seenT = {}, out = [];
           list.forEach(function(s){
-            var k = (s.url||"").replace(/[?#].*$/,"").toLowerCase() || s.title.toLowerCase();
-            if(!seen[k]){ seen[k] = 1; out.push(s); }
+            var k = (s.url||"").replace(/[?#].*$/,"").toLowerCase();
+            var t = String(s.title||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+            if(k && seen[k]) return;          /* same link via another relay */
+            if(t && seenT[t]) return;          /* same headline via another relay or lane */
+            if(k) seen[k] = 1;
+            if(t) seenT[t] = 1;
+            out.push(s);
           });
           out.sort(function(a,b){ return (b._ts||0)-(a._ts||0); });
           return out;
@@ -861,11 +868,11 @@
             var q = newsQuery.toLowerCase();
             list = liveAll().filter(function(n){ return (n.title+" "+n.snippet+" "+(n.country||"")).toLowerCase().indexOf(q)>=0; });
           }
-          var shown = list.slice(0, 80);
+          var shown = list;   /* the whole wire for this selection — no top-N cut */
           $("newsGrid").innerHTML = shown.length ? shown.map(storyCard).join("") :
             '<div class="empty">' + (liveState==="loading" ? "Fetching live stories…" : "No live stories for this selection yet.") + '</div>';
           $("newsNote").textContent = newsQuery ? "Search results across the live wire." :
-            (list.length>shown.length ? "Showing the newest "+shown.length+" of "+list.length+" live stories." : list.length+" live stories, newest first.");
+            list.length+" live stories, newest first — every story the fetch returned.";
           Array.prototype.forEach.call($("newsGrid").querySelectorAll("[data-story]"), function(btn, i){
             btn.addEventListener("click", function(){ openStory(shown[i]); });
           });
@@ -888,20 +895,17 @@
           var gUrl = "https://news.google.com/rss/search?q="+encodeURIComponent(lane.q)+"&hl=en-US&gl=US&ceid=US:en";
           var bUrl = "https://www.bing.com/news/search?q="+encodeURIComponent(lane.q)+"&format=rss";
           var out = [], got = false;
+          /* Every route is asked for every lane and all results are merged —
+             no route is skipped and no story count is capped; dedupeSort
+             removes only true duplicates (same link or same headline). */
           var rj = await fetchRss2Json(gUrl);
           if(rj && rj.length){ got = true; liveSourcesUsed["Google News"] = 1; liveRoutesUsed["rss2json"] = 1; out = out.concat(rj.map(function(it){ return toLiveStory(it, lane, "Google News", "rss2json"); })); }
-          if(out.length < 3){
-            var g = await fetchFeed(gUrl);
-            if(g){ got = true; liveSourcesUsed["Google News"] = 1; liveRoutesUsed[g.via] = 1; out = out.concat(g.items.map(function(it){ return toLiveStory(it, lane, "Google News", g.via); })); }
-          }
-          if(out.length < 3){
-            var b = await fetchFeed(bUrl);
-            if(b){ got = true; liveSourcesUsed["Bing News"] = 1; liveRoutesUsed[b.via] = 1; out = out.concat(b.items.map(function(it){ return toLiveStory(it, lane, "Bing News", b.via); })); }
-          }
-          if(out.length < 3){
-            try{ var gd = await fetchGdelt(lane); if(gd && gd.length){ got = true; liveSourcesUsed["GDELT"] = 1; out = out.concat(gd); } }catch(e){ /* GDELT unavailable for this lane */ }
-          }
-          if(got && out.length) liveMap[lane.key] = dedupeSort(out).slice(0, 15);
+          var g = await fetchFeed(gUrl);
+          if(g){ got = true; liveSourcesUsed["Google News"] = 1; liveRoutesUsed[g.via] = 1; out = out.concat(g.items.map(function(it){ return toLiveStory(it, lane, "Google News", g.via); })); }
+          var b = await fetchFeed(bUrl);
+          if(b){ got = true; liveSourcesUsed["Bing News"] = 1; liveRoutesUsed[b.via] = 1; out = out.concat(b.items.map(function(it){ return toLiveStory(it, lane, "Bing News", b.via); })); }
+          try{ var gd = await fetchGdelt(lane); if(gd && gd.length){ got = true; liveSourcesUsed["GDELT"] = 1; out = out.concat(gd); } }catch(e){ /* GDELT unavailable for this lane */ }
+          if(got && out.length) liveMap[lane.key] = dedupeSort(out);
           return got && out.length>0;
         }
         async function fetchLiveNews(){
@@ -946,6 +950,7 @@
             $("countryChips").innerHTML = "";
             var ovs2 = $("ovLiveStatus"); if(ovs2) ovs2.textContent = "Live fetch failed from this browser — the recorded edition is shown. Open Live News and use Refresh live news to try again.";
             if(typeof liveSectionsFailed==="function") liveSectionsFailed();
+            if(typeof renderAllKwLive==="function") renderAllKwLive();
             showArchive(true);
           }
         }
@@ -989,6 +994,7 @@
           renderTrends();
           if(typeof renderSlImpacts==="function") renderSlImpacts();
           annotateKeywordsLive(all);
+          if(typeof renderAllKwLive==="function") renderAllKwLive();
           if(typeof composeLiveDigest==="function") composeLiveDigest();
           if(typeof renderLiveEvents==="function") renderLiveEvents();
         }
@@ -1111,16 +1117,54 @@
             return '<li><a href="'+esc(p.url)+'" target="_blank" rel="noopener">'+esc(p.title)+' ↗</a><br><span class="pm">'+esc(p.kind)+' · '+esc(p.source||"")+' · '+esc(p.date||"")+'</span></li>';
           }).join("") + '</ul>';
         }
+        /* Live section of each expanded keyword row — the actual stories in the fetched
+           live wire that mention the term, using the same token matching as the
+           "in live wire" count. Rebuilt on every fetch / 5-minute refresh. */
+        function kwLiveMatches(k){
+          var kt = Object.keys(tokSet(k.term));
+          if(!kt.length || !liveWireCache.length) return [];
+          return liveWireCache.filter(function(n){ return countHits(kt, tokSet((n.title||"")+" "+(n.snippet||"")))===kt.length; });
+        }
+        function renderKwLivePanel(i){
+          var kb = $("kwBody"); if(!kb) return;
+          var box = kb.querySelector('[data-kwlive="'+i+'"]'); if(!box || !kwData[i]) return;
+          var k = kwData[i].k;
+          var head = '<p class="kw-live-h">● Live stories mentioning '+esc(k.term);
+          if(liveState==="failed"){
+            box.innerHTML = head + '</p><p class="kw-note">Live wire unavailable — the live fetch failed from this browser, so no current stories can be shown. The snapshot archive is listed below.</p>';
+            return;
+          }
+          if(liveState==="live" || liveWireCache.length){
+            var when = (liveFetchedAt || new Date()).toLocaleString("en-GB",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"});
+            var hits = kwLiveMatches(k);
+            if(hits.length){
+              box.innerHTML = head + ' — fetched '+esc(when)+'</p>'
+                + '<ul class="postlist">' + hits.map(function(n){
+                    return '<li><a href="'+esc(n.url)+'" target="_blank" rel="noopener">'+esc(n.title)+' ↗</a><br><span class="pm">Live · '+esc(n.source||"Wire")+(n.country?' · '+esc(n.country):'')+(n.published_at?' · '+esc(n.published_at):'')+'</span></li>';
+                  }).join("") + '</ul>';
+            } else {
+              box.innerHTML = head + ' — fetched '+esc(when)+'</p><p class="kw-note">No live stories mentioning this term in the current wire.</p>';
+            }
+            return;
+          }
+          box.innerHTML = head + '</p><p class="kw-note">Loading live stories…</p>';
+        }
+        function renderAllKwLive(){
+          if(!$("kwBody")) return;
+          kwData.forEach(function(row, i){ renderKwLivePanel(i); });
+        }
         var kwData = DATA.keywords.map(function(k){ return {k:k, res:keywordPosts(k)}; });
         $("kwBody").innerHTML = kwData.map(function(row, i){
           var k = row.k, chg = k.change_pct||0, n = row.res.posts.length;
           var label = row.res.mode==="none" ? "no posts in snapshot"
             : (n + (n===1 ? " post" : " posts") + (row.res.mode==="full" ? " in snapshot" : " · related"));
           var body;
-          if(row.res.mode==="full") body = '<p class="kw-note">Posts &amp; stories in this snapshot that mention <b>'+esc(k.term)+'</b>:</p>' + postListHTML(row.res.posts);
-          else if(row.res.mode==="close") body = '<p class="kw-note">No post in this snapshot uses the exact term — the closest matching posts are:</p>' + postListHTML(row.res.posts);
-          else if(row.res.mode==="trend") body = '<p class="kw-note">Tracked under the trend <b>'+esc(row.res.trend.title)+'</b> — the source posts behind that trend:</p>' + postListHTML(row.res.posts);
-          else body = '<p class="kw-note">No post reproduced in this public snapshot mentions this exact term. It was counted across the live radar\'s wider five-language scan; the public edition carries a selection of that scan\'s posts rather than all of them.</p>';
+          var liveSec = '<div class="kw-live" data-kwlive="'+i+'"></div>';
+          var snapHead = '<p class="kw-snap-h">Snapshot posts — 28 November 2026 (archive)</p>';
+          if(row.res.mode==="full") body = liveSec + snapHead + '<p class="kw-note">Posts &amp; stories in this snapshot that mention <b>'+esc(k.term)+'</b>:</p>' + postListHTML(row.res.posts);
+          else if(row.res.mode==="close") body = liveSec + snapHead + '<p class="kw-note">No post in this snapshot uses the exact term — the closest matching posts are:</p>' + postListHTML(row.res.posts);
+          else if(row.res.mode==="trend") body = liveSec + snapHead + '<p class="kw-note">Tracked under the trend <b>'+esc(row.res.trend.title)+'</b> — the source posts behind that trend:</p>' + postListHTML(row.res.posts);
+          else body = liveSec + snapHead + '<p class="kw-note">No post reproduced in this public snapshot mentions this exact term. It was counted across the live radar\'s wider five-language scan; the public edition carries a selection of that scan\'s posts rather than all of them.</p>';
           return '<tr class="kwrow" data-kw="'+i+'" tabindex="0" role="button" aria-expanded="false"><td><span class="chev">▸</span><b>'+esc(k.term)+'</b><span class="postn">'+esc(label)+'</span></td><td>'+esc(k.language)+'</td><td>'+esc(k.category)+'</td>'
             + '<td class="num">'+k.mentions+'</td><td class="num '+(chg>=0?"up":"down")+'">'+(chg>=0?"▲ +":"▼ ")+chg+'%</td></tr>'
             + '<tr class="kwposts hidden" data-kwp="'+i+'"><td colspan="5">'+body+'</td></tr>';
@@ -1136,6 +1180,7 @@
           trEl.addEventListener("click", toggle);
           trEl.addEventListener("keydown", function(e){ if(e.key==="Enter" || e.key===" "){ e.preventDefault(); toggle(); } });
         });
+        renderAllKwLive();
 
         /* Slang */
         function renderSlang(q){
